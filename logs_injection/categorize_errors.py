@@ -17,6 +17,18 @@ traces = data["execution_traces"]
 total = len(traces)
 print(f"Loaded {total} execution traces.\n")
 
+# Gold workflows ("X.apply" / "X.get_tool") come from the agent logs the
+# megamodel traces were built from (same order, after the ATL/EMF traces).
+from create_unified_megamodel import load_agent_version_logs
+runs = [e for v in load_agent_version_logs() for e in v["executions"]]
+for t, e in zip(traces[total - len(runs):], runs):
+    assert t["instruction"] == e.get("instruction", "")
+    t["expected_tools"] = [
+        f"apply_{a[:-6]}_transformation_tool" if a.endswith(".apply")
+        else f"list_transformation_{a[:-9]}_tool"
+        for a in e.get("expected_apis", [])
+    ]
+
 
 # ── Category definitions ──────────────────────────────────────────────────────
 #
