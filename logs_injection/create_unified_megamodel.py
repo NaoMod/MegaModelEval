@@ -73,6 +73,12 @@ def convert_agent_logs_to_traces(agent_logs):
             traces.append({
                 "instruction": execution.get("instruction", ""),
                 "workflow_ref": workflow_ref,
+                # Gold workflow from the dataset ("X.apply" / "X.get_tool"), mapped to tool names
+                "expected_tools": [
+                    f"apply_{a[:-6]}_transformation_tool" if a.endswith(".apply")
+                    else f"list_transformation_{a[:-9]}_tool"
+                    for a in execution.get("expected_apis", [])
+                ],
                 "trace_steps": trace_steps
             })
     return traces

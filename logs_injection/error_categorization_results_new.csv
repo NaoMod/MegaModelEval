@@ -1,11 +1,12 @@
 === ERROR CATEGORIES ===
 Category,Count,Percentage
-"Correct (right tool, right sequence, all succeeded)",1230,93.5%
-Redundant tool calls (same tool invoked >1x unnecessarily),83,6.3%
+"Correct (exact gold sequence, all invocations succeeded)",303,23.0%
+Redundant tool calls (same tool invoked >1x unnecessarily),12,0.9%
 Planning failure (agent produced no steps),1,0.1%
-Execution failure (tool invocation returned error),1,0.1%
-Wrong tool selected,0,0.0%
-"Correct tools, wrong execution sequence",0,0.0%
+Execution failure (tool invocation returned error),604,45.9%
+Wrong tool selected,357,27.1%
+"Correct tools, wrong execution sequence",23,1.7%
+No gold workflow recorded (not scored),15,1.1%
 TOTAL,1315,100.0%
 
 === SINGLE vs MULTI-TOOL ===

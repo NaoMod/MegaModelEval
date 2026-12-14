@@ -20,43 +20,18 @@ print(f"Loaded {total} execution traces.\n")
 
 # ── Category definitions ──────────────────────────────────────────────────────
 #
-# For each trace we derive the expected tool set from workflow_ref, then compare
-# against what the agent actually called.
+# Each trace is compared against its gold workflow (expected_tools, from the
+# dataset's expected_apis). Correct = executed sequence EQUALS the gold sequence
+# and every invocation succeeded. Tool names only: parameters are not compared.
 #
 # Categories (mutually exclusive, applied in priority order):
+#   0. No gold            -- trace has no gold workflow (legacy ATL/EMF traces)
 #   1. Planning failure   -- no steps at all
-#   2. Execution failure  -- at least one step has success=False
-#   3. Wrong tool         -- no called tool appears in workflow_ref
-#   4. Wrong sequence     -- right tools, right count, but wrong order
-#   5. Redundant calls    -- same tool called more times than expected
-#   6. Correct            -- everything matches
-
-def extract_expected_tools(workflow_ref: str) -> list:
-    # workflow_ref concatenates tool names without separators, e.g.:
-    # "workflow_apply_KM32EMF_tool_list_transformation_samples_tool"
-    # We use a lookahead to split on known prefixes so each name is extracted
-    # individually rather than merged into one non-matching token.
-    # Strategy: insert virtual boundaries before each known prefix, then findall.
-    prefixes = (
-        r'apply_|list_transformation_|inspect_instance|create_object|'
-        r'update_feature|delete_object|list_features|start_metamodel_session_'
-        r'stateless|extract_input_metamodel_name|list_transformation_samples_'
-        r'tool|clear_feature|get_session_info'
-    )
-    # Split the ref on transitions between known prefixes
-    parts = re.split(r'(?=(?:' + prefixes + r'))', workflow_ref)
-    tools = []
-    for part in parts:
-        m = re.match(
-            r'((?:apply|list_transformation|inspect_instance|create_object|'
-            r'update_feature|delete_object|list_features|start_metamodel_session'
-            r'_stateless|extract_input_metamodel_name|list_transformation_'
-            r'samples_tool|clear_feature)[a-z0-9_]*_tool)',
-            part
-        )
-        if m:
-            tools.append(m.group(1))
-    return tools
+#   2. Execution failure  -- a step has success=False or an invocation is_error=True
+#   3. Wrong sequence     -- same tools, same multiplicity, different order
+#   4. Redundant calls    -- same set of tools, but some repeated
+#   5. Wrong tool         -- any expected tool missing or any extra tool called
+#   6. Correct            -- executed sequence == gold sequence
 
 results = {
     "correct": [],
@@ -65,6 +40,7 @@ results = {
     "wrong_sequence": [],
     "planning_failed": [],
     "execution_failed": [],
+    "no_gold": [],
 }
 
 null_return_invocations = []   # is_error=True but step.success=True, content=null
@@ -87,70 +63,40 @@ for t in traces:
                     "step_success": s.get("success"),
                 })
 
+    expected_tools = t.get("expected_tools")
+    if not expected_tools:
+        results["no_gold"].append(t)
+        continue
+
     # ── Category 1: Planning failure ──
     if not steps:
         results["planning_failed"].append(t)
         continue
 
     # ── Category 2: Execution failure ──
-    if any(not s.get("success", True) for s in steps):
+    if any(not s.get("success", True) or any(i.get("is_error") for i in s.get("invocations", []))
+           for s in steps):
         results["execution_failed"].append(t)
         continue
 
-    called_tools    = [s["tool_ref"] for s in steps]
-    expected_tools  = extract_expected_tools(wf_ref)
+    called_tools = [s["tool_ref"] for s in steps]
+    ex = {"instruction": instr[:80], "expected": expected_tools, "called": called_tools}
 
-    # ── Category 3: Wrong tool ──
-    # None of the called tools appear in the expected set at all
-    if expected_tools and not set(called_tools).intersection(set(expected_tools)):
-        results["wrong_tool"].append({
-            "instruction": instr[:80],
-            "expected": expected_tools,
-            "called": called_tools,
-        })
-        continue
-
-    # ── Category 4: Wrong sequence ──
-    # Same tools, same count, but different order
-    if (expected_tools
-            and len(called_tools) == len(expected_tools)
-            and sorted(called_tools) == sorted(expected_tools)
-            and called_tools != expected_tools):
-        results["wrong_sequence"].append({
-            "instruction": instr[:80],
-            "expected": expected_tools,
-            "called": called_tools,
-        })
-        continue
-
-    # ── Category 5: Redundant calls ──
-    # Same tool appears more times than expected, and the instruction does not
-    # explicitly ask for multiple invocations of the same tool
-    call_counts     = Counter(called_tools)
-    expected_counts = Counter(expected_tools) if expected_tools else Counter()
-    multi_keywords  = ["both", "two", "multiple", "each", "all", "and then again"]
-
-    redundant = any(
-        call_counts[tool] > max(expected_counts.get(tool, 1), 1)
-        for tool in called_tools
-        if not any(kw in instr.lower() for kw in multi_keywords)
-    )
-    if redundant:
-        results["redundant"].append({
-            "instruction": instr[:80],
-            "tools": called_tools,
-            "duplicates": {k: v for k, v in call_counts.items() if v > 1},
-        })
-        continue
-
-    # ── Category 6: Correct ──
-    results["correct"].append(t)
+    if called_tools == expected_tools:
+        results["correct"].append(t)
+    elif Counter(called_tools) == Counter(expected_tools):
+        results["wrong_sequence"].append(ex)
+    elif set(called_tools) == set(expected_tools):
+        ex["duplicates"] = {k: v for k, v in Counter(called_tools).items() if v > 1}
+        results["redundant"].append(ex)
+    else:
+        results["wrong_tool"].append(ex)
 
 
 # ── Print report ─────────────────────────────────────────────────────────────
 
 rows = [
-    ("Correct (right tool, right sequence, all succeeded)",
+    ("Correct (exact gold sequence, all invocations succeeded)",
      len(results["correct"])),
     ("Redundant tool calls (same tool invoked >1x unnecessarily)",
      len(results["redundant"])),
@@ -162,6 +108,8 @@ rows = [
      len(results["wrong_tool"])),
     ("Correct tools, wrong execution sequence",
      len(results["wrong_sequence"])),
+    ("No gold workflow recorded (not scored)",
+     len(results["no_gold"])),
 ]
 
 print("=" * 65)
