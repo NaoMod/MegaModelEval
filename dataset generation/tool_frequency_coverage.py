@@ -108,12 +108,6 @@ def main():
     toolllm_stats = dist_stats(toolllm_counts, all_names)
     megamodel_stats = dist_stats(megamodel_counts, all_names)
 
-    print("\n=== DISTRIBUTION SUMMARY ===")
-    print(f"ToolLLM:   min={toolllm_stats.get('min')} median={toolllm_stats.get('median')} max={toolllm_stats.get('max')} "
-          f"tools_with<=1_instruction={toolllm_stats.get('tools_appearing_once_or_less')}")
-    print(f"Megamodel: min={megamodel_stats.get('min')} median={megamodel_stats.get('median')} max={megamodel_stats.get('max')} "
-          f"tools_with<=1_instruction={megamodel_stats.get('tools_appearing_once_or_less')}")
-
     summary = {
         "toolllm": {
             "total_entries": toolllm_total,
